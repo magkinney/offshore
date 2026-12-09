@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SaveButton } from "@/components/save-button";
+import { timeLabel } from "@/lib/format";
 import type { CurrentConditions, MatchLevel, Reason, Recommendation } from "@/types";
 
 export const MATCH_STYLE: Record<MatchLevel, { label: string; className: string }> = {
@@ -74,7 +75,7 @@ export function RecommendationCard({
       </div>
 
       <dl className="my-4 grid grid-cols-2 gap-4 border-y border-ocean/15 py-4 sm:grid-cols-4">
-        <Stat label={rec.basis === "current" ? "Surf now" : "Surf (day)"} value={rec.surf} />
+        <Stat label={rec.basis === "current" ? "Surf now" : "Surf, daily summary"} value={rec.surf} />
         <Stat
           label="OpenSwells quality"
           value={`${rec.forecastRating ?? "n/a"}${rec.forecastScore === null ? "" : ` ${rec.forecastScore}/100`}`}
@@ -82,9 +83,13 @@ export function RecommendationCard({
         {now && <Stat label="Wind now" value={now.wind} />}
         {now && <Stat label="Swell now" value={now.swell} />}
       </dl>
-      {rec.basis === "daily" && (
-        <p className="mb-3 text-xs text-ocean">Daily outlook: wind and swell detail is only available for current conditions.</p>
-      )}
+      <p className={`mb-3 text-xs ${rec.stale ? "text-rust" : "text-ocean"}`}>
+        {rec.stale
+          ? `Out of date: retrieved ${timeLabel(rec.retrievedAt)}. Showing the daily forecast, not current conditions.`
+          : rec.basis === "daily"
+            ? `Daily outlook (retrieved ${timeLabel(rec.retrievedAt)}): wind and swell detail is only available for current conditions.`
+            : `Current conditions as of ${timeLabel(rec.retrievedAt)}.`}
+      </p>
 
       <Reasons reasons={rec.reasons} />
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

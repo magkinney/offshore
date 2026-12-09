@@ -5,6 +5,7 @@
  */
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { mergeOverrides } from "@/lib/overrides";
 import { getRecommendations } from "@/lib/recommendation-service";
 import { SPOT_METADATA } from "@/lib/spot-metadata";
 import { overridesSchema, type Overrides } from "@/lib/validation";
@@ -19,7 +20,9 @@ const SYSTEM = `You are OFFSHORE's surf advisor. Be brief (under 120 words), war
 Rules:
 - Use only the data in <surf_data> and tool results. Never invent forecasts, tides, hourly windows, crowds, hazards or spot characteristics. If something is not in the data, say you don't have it.
 - Compatibility (OFFSHORE, personalised) and forecast quality (OpenSwells) are different scores. Do not mix them up.
-- Spot suitability listed as null is unknown.
+- unverified_spot_notes are informal and unchecked. Say so when you rely on them ("our unverified notes suggest..."). Never present them as safety guidance.
+- Null notes mean suitability is unknown. Unknown is not evidence that a spot is safe or suitable.
+- daily_summaries describe a whole day; current_conditions describe the time in retrieved_at. Do not mix them. If out_of_date is true, say the data is old.
 - Wind and swell exist only for current conditions, never for future days.
 - When the user wants different conditions (day, wave size, board, wave character, travel distance), call set_temporary_preferences first, then answer from its result. Pass only what should change.
 - Changes are temporary. You cannot edit the saved profile; point to the Profile page for that. You cannot change skill level.
@@ -51,6 +54,7 @@ export function summarize(r: Result) {
     today: r.today,
     showing_date: r.date,
     available_dates: r.dates,
+    spots_not_loaded: r.gaps,
     preferences_in_use: {
       location: r.profile.location,
       skill_level: r.profile.skill_level,
@@ -62,16 +66,43 @@ export function summarize(r: Result) {
     spots: r.recommendations.map((rec) => ({
       name: rec.spot.name,
       miles_straight_line: Math.round(rec.spot.distanceMiles),
-      compatibility: rec.compatibility,
+      offshore_compatibility_0_to_100: rec.compatibility,
       match: rec.match,
-      basis: rec.basis,
-      surf: rec.surf,
-      forecast_quality: rec.forecastScore,
-      current_conditions: rec.current,
       reasons: rec.reasons.map((x) => x.text),
-      suitability: SPOT_METADATA[rec.spot.id] ?? null,
-      daily: r.forecasts.get(rec.spot.id)?.days.map((d) => [d.date, d.heightFt, d.score]),
+      scored_from: rec.basis === "current" ? "current_conditions" : "daily_summary",
+      retrieved_at: rec.retrievedAt,
+      out_of_date: rec.stale,
+      current_conditions: rec.current && {
+        surf_range: rec.current.surf,
+        surf_high_ft: rec.current.surfHiFt,
+        openswells_quality_0_to_100: rec.current.score,
+        swell_height_ft: rec.current.swellFt,
+        swell_period_seconds: rec.current.swellPeriodS,
+        swell_from_direction: rec.current.swellDir,
+        wind_speed_mph: rec.current.windMph,
+        wind_from_direction: rec.current.windDir,
+      },
+      daily_summaries: r.forecasts.get(rec.spot.id)?.days.map((d) => ({
+        date: d.date,
+        surf_range: d.surf,
+        wave_height_ft: d.heightFt,
+        openswells_quality_0_to_100: d.score,
+        condition: d.condition,
+      })),
+      unverified_spot_notes: spotNotes(rec.spot.id),
     })),
+  };
+}
+
+function spotNotes(id: string) {
+  const meta = SPOT_METADATA[id];
+  if (!meta) return null;
+  return {
+    verified: false,
+    break_type: meta.breakType,
+    suggested_minimum_skill: meta.minSkill,
+    suggested_boards: meta.boards,
+    suggested_character: meta.character,
   };
 }
 
@@ -120,11 +151,14 @@ export async function askAdvisor(args: {
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const use of toolUses) {
       const parsed = overridesSchema.safeParse(use.input);
-      if (use.name !== TOOL.name || !parsed.success) {
+      const inverted =
+        parsed.success &&
+        (parsed.data.min_wave_height ?? 0) > (parsed.data.max_wave_height ?? Infinity);
+      if (use.name !== TOOL.name || !parsed.success || inverted) {
         results.push({ type: "tool_result", tool_use_id: use.id, is_error: true, content: "Invalid arguments. Nothing changed." });
         continue;
       }
-      overrides = { ...overrides, ...parsed.data };
+      overrides = mergeOverrides(overrides, parsed.data);
       const updated = await recommend(args.profile, overrides);
       // An unavailable date falls back; keep the stored override truthful.
       if (overrides.date && overrides.date !== updated.date) overrides = { ...overrides, date: updated.date };

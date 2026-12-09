@@ -19,3 +19,20 @@ export function timeLabel(iso: string): string {
     timeZoneName: "short",
   }).format(new Date(iso));
 }
+
+export interface Gaps {
+  unavailable: number;
+  rateLimited: number;
+  failed: number;
+}
+
+/** Say why spots are missing; "no forecast" and "could not load" are different things. */
+export function describeGaps({ unavailable, rateLimited, failed }: Gaps): string {
+  return [
+    unavailable > 0 && `${unavailable} had no forecast available`,
+    rateLimited > 0 && `${rateLimited} could not be loaded because OpenSwells is limiting requests`,
+    failed > 0 && `${failed} failed to load`,
+  ]
+    .filter(Boolean)
+    .join("; ");
+}

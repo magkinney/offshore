@@ -5,8 +5,8 @@ import { Advisor } from "@/components/advisor";
 import { Footer, Header } from "@/components/chrome";
 import { RecommendationCard } from "@/components/recommendation-card";
 import { getProfile, listSavedSpotIds } from "@/lib/data";
-import { dayLabel, timeLabel } from "@/lib/format";
-import { fetchDirectory } from "@/lib/openswells";
+import { dayLabel, describeGaps, timeLabel } from "@/lib/format";
+import { fetchDirectory, ForecastRateLimitError } from "@/lib/openswells";
 import { changedPreferences, parseOverrides, toQueryString } from "@/lib/overrides";
 import { getRecommendations } from "@/lib/recommendation-service";
 import { requireUser } from "@/lib/supabase/server";
@@ -22,12 +22,14 @@ export default async function DashboardPage({
   if (!saved) redirect("/profile");
 
   const overrides = parseOverrides(await searchParams);
-  const [savedIds, result, directory] = await Promise.all([
+  const [savedIds, { result, rateLimited }, directory] = await Promise.all([
     listSavedSpotIds(supabase, user.id),
-    getRecommendations(saved, overrides).catch((error) => {
-      console.error("Recommendations failed:", error);
-      return null;
-    }),
+    getRecommendations(saved, overrides)
+      .then((result) => ({ result, rateLimited: false }))
+      .catch((error) => {
+        console.error("Recommendations failed:", error);
+        return { result: null, rateLimited: error instanceof ForecastRateLimitError };
+      }),
     fetchDirectory().catch(() => []),
   ]);
 
@@ -83,16 +85,36 @@ export default async function DashboardPage({
           <section aria-label="Recommendations" className="space-y-4">
             <AdjustForm key={query} profile={profile} overrides={overrides} />
 
+            {recs.length > 0 && (
+              <p className="text-sm text-ocean">Forecast data retrieved {timeLabel(oldest)} or later.</p>
+            )}
+            {recs.some((r) => r.stale) && (
+              <p role="status" className="border-l-4 border-rust bg-paper px-4 py-3 text-sm">
+                <strong>Some forecast data is out of date.</strong> It is not shown as current. Reload in a
+                moment for a newer forecast.
+              </p>
+            )}
+
             {!result && (
-              <Empty title="The forecast service is not responding.">
+              <Empty title={rateLimited ? "The forecast service is limiting requests." : "The forecast service is not responding."}>
                 We could not load live data from OpenSwells, and we will not guess. Try again in a few minutes.
               </Empty>
             )}
             {result && recs.length === 0 && (
-              <Empty title={result.nearbyCount === 0 ? "No surf spots in range." : "No forecasts for those spots."}>
+              <Empty
+                title={
+                  result.nearbyCount === 0
+                    ? "No surf spots in range."
+                    : result.gaps.rateLimited > 0
+                      ? "The forecast service is limiting requests."
+                      : result.gaps.failed > 0
+                        ? "Forecasts could not be loaded."
+                        : "No forecasts for those spots."
+                }
+              >
                 {result.nearbyCount === 0
                   ? "Widen your search radius or pick a different location."
-                  : `We checked ${result.checkedCount} nearby spots and none returned a usable forecast.`}
+                  : `We checked ${result.checkedCount} spots: ${describeGaps(result.gaps) || "none had a forecast for that day"}.`}
               </Empty>
             )}
             {recs.length > 0 && recs.every((r) => r.match === "poor") && (
@@ -106,9 +128,8 @@ export default async function DashboardPage({
             ))}
             {result && recs.length > 0 && (
               <p className="text-xs text-ocean">
-                Checked {result.checkedCount} of {result.nearbyCount} spots in range
-                {result.missingCount > 0 && ` (${result.missingCount} had no forecast)`}. Oldest forecast retrieved{" "}
-                {timeLabel(oldest)}.
+                Checked {result.checkedCount} of {result.nearbyCount} spots in range, spread across distances.
+                {describeGaps(result.gaps) && ` Of those, ${describeGaps(result.gaps)}.`}
               </p>
             )}
           </section>

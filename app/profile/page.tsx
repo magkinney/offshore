@@ -11,7 +11,7 @@ export default async function ProfilePage() {
       <Header signedIn />
       <main className="mx-auto w-full max-w-2xl px-5 py-12">
         <p className="eyebrow">{profile ? "Your profile" : "Welcome"}</p>
-        <h1 className="mt-2 font-display text-4xl text-ocean">Lets talk surf?</h1>
+        <h1 className="mt-2 font-display text-4xl text-ocean">Let&apos;s talk surf.</h1>
         <p className="mt-3 text-sm">Wave heights are approximate face heights.</p>
         <ProfileForm profile={profile} />
       </main>

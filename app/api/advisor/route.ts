@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import { AdvisorError, askAdvisor } from "@/lib/advisor";
 import { getProfile } from "@/lib/data";
+import { ForecastRateLimitError } from "@/lib/openswells";
 import { getUser } from "@/lib/supabase/server";
 import { advisorRequestSchema } from "@/lib/validation";
 
@@ -44,6 +45,9 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Advisor failed:", error instanceof Error ? error.message : error);
     if (error instanceof AdvisorError) return fail(error.message, 502);
+    if (error instanceof ForecastRateLimitError) {
+      return fail("The forecast service is limiting requests. Try again in a few minutes.", 503);
+    }
     if (error instanceof Anthropic.RateLimitError) return fail("The advisor is busy. Try again shortly.", 429);
     // Bad key, exhausted credit, unknown model, outage: same honest message.
     return fail("The advisor is unavailable right now. Your recommendations still work.", 503);

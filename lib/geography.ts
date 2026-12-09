@@ -26,20 +26,34 @@ export function spotsWithinRadius(
     .sort((a, b) => a.distanceMiles - b.distanceMiles);
 }
 
+/** Upper edge of each band in miles. */
+export const DISTANCE_BANDS_MILES = [15, 30, 60, 100, Infinity];
+
 /**
  * Pick which in-radius spots are worth a forecast request.
  *
- * Dense coastlines have dozens of neighbouring peaks, so "nearest N" would make
- * a larger radius change nothing. Up to half the slots go to spots we have
- * curated notes for (nearest first); the rest go to the nearest remaining spots.
+ * Dense coastlines have dozens of neighbouring peaks, so slots are dealt round
+ * robin across distance bands, nearest band first. Widening the radius therefore
+ * reaches farther coast while the total stays capped. Within a band, spots with
+ * curated notes go first, then the nearest.
  */
 export function selectCandidates(
   nearby: NearbySpot[],
   limit: number,
   isPriority: (id: string) => boolean,
 ): NearbySpot[] {
-  const priority = nearby.filter((s) => isPriority(s.id)).slice(0, Math.ceil(limit / 2));
-  const chosen = new Set(priority.map((s) => s.id));
-  const rest = nearby.filter((s) => !chosen.has(s.id)).slice(0, limit - priority.length);
-  return [...priority, ...rest].sort((a, b) => a.distanceMiles - b.distanceMiles);
+  const bands = DISTANCE_BANDS_MILES.map((upper, i) => {
+    const lower = DISTANCE_BANDS_MILES[i - 1] ?? -1;
+    return nearby
+      .filter((s) => s.distanceMiles > lower && s.distanceMiles <= upper)
+      .sort((a, b) => Number(isPriority(b.id)) - Number(isPriority(a.id)) || a.distanceMiles - b.distanceMiles);
+  });
+  const chosen: NearbySpot[] = [];
+  while (chosen.length < limit && bands.some((band) => band.length > 0)) {
+    for (const band of bands) {
+      const next = chosen.length < limit ? band.shift() : undefined;
+      if (next) chosen.push(next);
+    }
+  }
+  return chosen.sort((a, b) => a.distanceMiles - b.distanceMiles);
 }
