@@ -1,0 +1,179 @@
+/** Deterministic ranking. Pure functions only: no I/O, no AI. */
+import { SPOT_METADATA, type SpotMetadata } from "@/lib/spot-metadata";
+import { describeRange } from "@/lib/wave-height";
+import {
+  SKILL_LEVELS,
+  type MatchLevel,
+  type NearbySpot,
+  type Reason,
+  type Recommendation,
+  type SpotForecast,
+  type SurferProfile,
+} from "@/types";
+
+/** Relative importance of each factor. Tune here. */
+export const WEIGHTS = {
+  waveHeight: 40,
+  forecastQuality: 25,
+  skill: 15,
+  distance: 10,
+  board: 5,
+  character: 5,
+} as const;
+
+/** Credit given when we have no information, so unknown is neither reward nor penalty. */
+const UNKNOWN_CREDIT = 0.5;
+/** Feet outside the preferred range at which wave-height credit reaches zero. */
+const HEIGHT_TOLERANCE_FT = 2;
+
+/** Ceilings applied after weighting, so a good score cannot hide a serious mismatch. */
+export const CAPS = {
+  aboveSkill: 30,
+  beginnerLargeSurf: 35,
+  heightFarOutside: 40,
+} as const;
+const BEGINNER_LARGE_SURF_FT = 4.5;
+
+export const MATCH_THRESHOLDS: [number, MatchLevel][] = [
+  [75, "great"],
+  [60, "good"],
+  [45, "fair"],
+  [0, "poor"],
+];
+
+export function waveHeightFit(heightFt: number, min: number, max: number): number {
+  const gap = heightFt < min ? min - heightFt : heightFt > max ? heightFt - max : 0;
+  return Math.max(0, 1 - gap / HEIGHT_TOLERANCE_FT);
+}
+
+export interface Conditions {
+  basis: "current" | "daily";
+  surf: string;
+  heightFt: number;
+  score: number | null;
+  rating: string | null;
+}
+
+/** Today uses current conditions; other dates use that day's forecast. */
+export function conditionsFor(forecast: SpotForecast, date: string, today: string): Conditions | null {
+  if (date === today && forecast.current) {
+    const c = forecast.current;
+    return { basis: "current", surf: c.surf, heightFt: c.surfHiFt, score: c.score, rating: c.rating };
+  }
+  const d = forecast.days.find((x) => x.date === date);
+  return d ? { basis: "daily", surf: d.surf, heightFt: d.heightFt, score: d.score, rating: d.condition } : null;
+}
+
+export function scoreSpot(
+  profile: SurferProfile,
+  spot: NearbySpot,
+  conditions: Conditions,
+  meta: SpotMetadata | undefined = SPOT_METADATA[spot.id],
+): { compatibility: number; match: MatchLevel; reasons: Reason[] } {
+  const reasons: Reason[] = [];
+  const caps: number[] = [];
+  let earned = 0;
+  let possible = 0;
+  const add = (weight: number, credit: number) => {
+    earned += weight * credit;
+    possible += weight;
+  };
+  const say = (tone: Reason["tone"], text: string) => reasons.push({ tone, text });
+
+  const { preferred_min_wave_height: min, preferred_max_wave_height: max } = profile;
+  const h = conditions.heightFt;
+  const range = describeRange(min, max);
+  const heightFit = waveHeightFit(h, min, max);
+  add(WEIGHTS.waveHeight, heightFit);
+  if (heightFit === 1) say("positive", `Wave height (${h} ft) matches your preferred ${range}.`);
+  else if (h > max) say("negative", `Forecast wave height (${h} ft) exceeds your preferred ${range}.`);
+  else say("negative", `Forecast wave height (${h} ft) is below your preferred ${range}.`);
+  if (heightFit === 0) caps.push(CAPS.heightFarOutside);
+
+  if (conditions.score === null) {
+    add(WEIGHTS.forecastQuality, UNKNOWN_CREDIT);
+    say("unknown", "Forecast quality score is unavailable.");
+  } else {
+    add(WEIGHTS.forecastQuality, Math.min(100, Math.max(0, conditions.score)) / 100);
+    if (conditions.score >= 55) say("positive", `Forecast quality is favorable (${conditions.score}/100).`);
+    else if (conditions.score >= 35) say("unknown", `Forecast quality is middling (${conditions.score}/100).`);
+    else say("negative", `Forecast quality is weak (${conditions.score}/100).`);
+  }
+
+  const radius = profile.search_radius_miles;
+  add(WEIGHTS.distance, Math.max(0, 1 - 0.8 * (spot.distanceMiles / radius)));
+  say("positive", `About ${spot.distanceMiles.toFixed(0)} mi away, within your ${radius} mi radius.`);
+
+  const level = SKILL_LEVELS.indexOf(profile.skill_level);
+  if (!meta) {
+    add(WEIGHTS.skill, UNKNOWN_CREDIT);
+    add(WEIGHTS.board, UNKNOWN_CREDIT);
+    say("unknown", "Skill and board suitability information is unavailable for this spot.");
+  } else {
+    const required = SKILL_LEVELS.indexOf(meta.minSkill);
+    if (level >= required) {
+      add(WEIGHTS.skill, 1);
+      say("positive", `Generally manageable at ${profile.skill_level} level.`);
+    } else {
+      add(WEIGHTS.skill, 0);
+      caps.push(CAPS.aboveSkill);
+      say("negative", `Usually suited to ${meta.minSkill} surfers or above.`);
+    }
+    const boardOk = meta.boards.includes(profile.board_type);
+    add(WEIGHTS.board, boardOk ? 1 : 0);
+    say(
+      boardOk ? "positive" : "negative",
+      boardOk
+        ? `Generally compatible with a ${profile.board_type}.`
+        : `Not a typical ${profile.board_type} wave.`,
+    );
+  }
+
+  if (profile.wave_preference !== "no-preference") {
+    if (!meta) add(WEIGHTS.character, UNKNOWN_CREDIT);
+    else {
+      const ok = meta.character === profile.wave_preference;
+      add(WEIGHTS.character, ok ? 1 : 0);
+      say(ok ? "positive" : "negative", `Usually ${meta.character}; you asked for ${profile.wave_preference}.`);
+    }
+  }
+
+  if (profile.skill_level === "beginner" && h > BEGINNER_LARGE_SURF_FT) {
+    caps.push(CAPS.beginnerLargeSurf);
+    say("negative", `Surf above ${BEGINNER_LARGE_SURF_FT} ft can be hazardous for beginners.`);
+  }
+
+  const compatibility = Math.round(Math.min((earned / possible) * 100, ...caps));
+  const match = MATCH_THRESHOLDS.find(([t]) => compatibility >= t)![1];
+  return { compatibility, match, reasons };
+}
+
+/** Spots lacking data for the date are omitted, not guessed. */
+export function rankSpots(
+  profile: SurferProfile,
+  spots: NearbySpot[],
+  forecasts: Map<string, SpotForecast>,
+  date: string,
+  today: string,
+): Recommendation[] {
+  return spots
+    .flatMap((spot): Recommendation[] => {
+      const forecast = forecasts.get(spot.id);
+      const conditions = forecast && conditionsFor(forecast, date, today);
+      if (!forecast || !conditions) return [];
+      return [
+        {
+          spot,
+          ...scoreSpot(profile, spot, conditions),
+          basis: conditions.basis,
+          surf: conditions.surf,
+          heightFt: conditions.heightFt,
+          forecastScore: conditions.score,
+          forecastRating: conditions.rating,
+          current: conditions.basis === "current" ? forecast.current : null,
+          retrievedAt: forecast.retrievedAt,
+        },
+      ];
+    })
+    .sort((a, b) => b.compatibility - a.compatibility || a.spot.distanceMiles - b.spot.distanceMiles);
+}

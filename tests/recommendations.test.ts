@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { applyOverrides, parseOverrides } from "@/lib/overrides";
+import { CAPS, conditionsFor, rankSpots, scoreSpot, waveHeightFit } from "@/lib/recommendations";
+import { overridesSchema, profileFormSchema } from "@/lib/validation";
+import type { NearbySpot, SpotForecast, SurferProfile } from "@/types";
+
+const profile: SurferProfile = {
+  display_name: "T", location: "Malibu", latitude: 34.0359, longitude: -118.689,
+  search_radius_miles: 30, skill_level: "intermediate", preferred_min_wave_height: 2,
+  preferred_max_wave_height: 4, board_type: "mid-length", wave_preference: "no-preference",
+};
+const spot = (id: string, distanceMiles = 5): NearbySpot => ({ id, name: id, lat: 0, lon: 0, region: "", distanceMiles });
+const forecast = (id: string, heightFt: number, score: number): SpotForecast => ({
+  id, name: id, lat: 0, lon: 0, region: "", attribution: "", retrievedAt: "2026-12-09T00:00:00Z",
+  current: { surf: "x", surfHiFt: heightFt, rating: "fair", score, swellFt: null, swellPeriodS: null, swellDir: null, windMph: 3, windDir: "NE" },
+  days: [{ date: "2026-12-10", day: "Thu", surf: "y", heightFt: 8, condition: "fair", score }],
+});
+const now = { basis: "current" as const, surf: "3ft", heightFt: 3, score: 60, rating: "fair" };
+
+describe("wave height compatibility", () => {
+  it("is full inside the range and fades outside it", () => {
+    expect(waveHeightFit(3, 2, 4)).toBe(1);
+    expect(waveHeightFit(5, 2, 4)).toBe(0.5);
+    expect(waveHeightFit(0.5, 2, 4)).toBe(0.25);
+    expect(waveHeightFit(9, 2, 4)).toBe(0);
+  });
+  it("caps a spot that is far outside the range even with perfect quality", () => {
+    const r = scoreSpot(profile, spot("a"), { ...now, heightFt: 10, score: 100 });
+    expect(r.compatibility).toBeLessThanOrEqual(CAPS.heightFarOutside);
+    expect(r.match).toBe("poor");
+  });
+});
+
+describe("suitability", () => {
+  it("says so when metadata is unavailable", () => {
+    const r = scoreSpot(profile, spot("unknown-spot"), now);
+    expect(r.reasons.some((x) => x.tone === "unknown" && /unavailable/.test(x.text))).toBe(true);
+  });
+  it("caps advanced breaks for beginners", () => {
+    const r = scoreSpot({ ...profile, skill_level: "beginner" }, spot("blacks-beach"), now);
+    expect(r.compatibility).toBeLessThanOrEqual(CAPS.aboveSkill);
+  });
+  it("changes with board type on a curated spot", () => {
+    const log = scoreSpot({ ...profile, board_type: "longboard" }, spot("doheny"), now);
+    const short = scoreSpot({ ...profile, board_type: "shortboard" }, spot("doheny"), now);
+    expect(log.compatibility).toBeGreaterThan(short.compatibility);
+  });
+});
+
+describe("ranking and missing data", () => {
+  const spots = [spot("big"), spot("right"), spot("nodata")];
+  const forecasts = new Map([["big", forecast("big", 7, 60)], ["right", forecast("right", 3, 60)]]);
+  it("ranks the better match first and omits spots without forecasts", () => {
+    const ids = rankSpots(profile, spots, forecasts, "2026-12-09", "2026-12-09").map((r) => r.spot.id);
+    expect(ids).toEqual(["right", "big"]);
+  });
+  it("re-ranks when preferences change", () => {
+    const bigger = applyOverrides(profile, { min_wave_height: 6, max_wave_height: 8 });
+    expect(rankSpots(bigger, spots, forecasts, "2026-12-09", "2026-12-09")[0].spot.id).toBe("big");
+  });
+  it("uses daily data for future dates without current wind or swell", () => {
+    const [r] = rankSpots(profile, [spot("right")], forecasts, "2026-12-10", "2026-12-09");
+    expect(r.basis).toBe("daily");
+    expect(r.heightFt).toBe(8);
+    expect(r.current).toBeNull();
+  });
+  it("returns nothing for a date with no data", () =>
+    expect(conditionsFor(forecasts.get("right")!, "2027-01-01", "2026-12-09")).toBeNull());
+});
+
+describe("overrides", () => {
+  it("rejects invalid AI arguments and unknown keys", () => {
+    for (const bad of [{ board_type: "jetski" }, { max_wave_height: 500 }, { date: "tomorrow" },
+      { skill_level: "advanced" }, { user_id: "x" }]) {
+      expect(overridesSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+  it("drops invalid query values but keeps valid ones", () =>
+    expect(parseOverrides({ board_type: "fish", max_wave_height: "abc", extra: "1" })).toEqual({ board_type: "fish" }));
+  it("keeps min <= max and does not mutate the saved profile", () => {
+    const p = applyOverrides(profile, { max_wave_height: 1 });
+    expect(p.preferred_min_wave_height).toBeLessThanOrEqual(p.preferred_max_wave_height);
+    expect(profile.preferred_max_wave_height).toBe(4);
+  });
+  it("derives coordinates server-side from the chosen location", () => {
+    const p = profileFormSchema.parse({ ...profile, location: "Ventura", latitude: 0 });
+    expect(p.latitude).toBeCloseTo(34.2805);
+  });
+});
