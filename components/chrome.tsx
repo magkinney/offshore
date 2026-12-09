@@ -5,10 +5,10 @@ export function Header({ signedIn }: { signedIn?: boolean }) {
   return (
     <header className="border-b border-ocean/20">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
-        <Link href={signedIn ? "/dashboard" : "/"} className="font-display text-2xl tracking-[0.12em] text-ocean">
+        <Link href={signedIn ? "/dashboard" : "/"} className="font-display text-xl tracking-[0.12em] text-ocean sm:text-2xl">
           OFFSHORE.
         </Link>
-        <nav className="flex items-center gap-5 text-sm font-medium">
+        <nav className="flex items-center gap-3 text-sm font-medium sm:gap-5">
           {signedIn ? (
             <>
               <Link href="/dashboard" className="hover:underline">Today</Link>

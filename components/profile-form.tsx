@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { saveProfile, type FormState } from "@/app/actions";
+import { submitWithoutReset } from "@/components/submit-without-reset";
 import { LOCATIONS } from "@/lib/locations";
 import { WAVE_BANDS } from "@/lib/wave-height";
 import { BOARD_TYPES, SKILL_LEVELS, WAVE_PREFERENCES, type SurferProfile } from "@/types";
@@ -31,7 +32,7 @@ export function ProfileForm({ profile }: { profile: SurferProfile | null }) {
   const options = (list: readonly string[]) => list.map((v) => <option key={v} value={v}>{title(v)}</option>);
 
   return (
-    <form action={action} className="mt-8 grid gap-5 sm:grid-cols-2">
+    <form action={action} onSubmit={submitWithoutReset(action)} className="mt-8 grid gap-5 sm:grid-cols-2">
       <label className="sm:col-span-2">
         <span className="label">Display name</span>
         <input {...bind("display_name")} required maxLength={60} />

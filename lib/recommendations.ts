@@ -31,6 +31,8 @@ export const CAPS = {
   aboveSkill: 30,
   beginnerLargeSurf: 35,
   heightFarOutside: 40,
+  veryWeakForecast: 59, // below "good"
+  weakForecast: 74, // below "great"
 } as const;
 const BEGINNER_LARGE_SURF_FT = 4.5;
 
@@ -98,6 +100,9 @@ export function scoreSpot(
     if (conditions.score >= 55) say("positive", `Forecast quality is favorable (${conditions.score}/100).`);
     else if (conditions.score >= 35) say("unknown", `Forecast quality is middling (${conditions.score}/100).`);
     else say("negative", `Forecast quality is weak (${conditions.score}/100).`);
+    // The right size of wave is not enough if the surf itself is bad.
+    if (conditions.score < 20) caps.push(CAPS.veryWeakForecast);
+    else if (conditions.score < 35) caps.push(CAPS.weakForecast);
   }
 
   const radius = profile.search_radius_miles;

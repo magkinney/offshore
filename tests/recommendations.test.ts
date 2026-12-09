@@ -31,6 +31,15 @@ describe("wave height compatibility", () => {
   });
 });
 
+describe("honesty about weak forecasts", () => {
+  it("never calls weak surf a good or great match", () => {
+    const meta = spot("doheny", 0);
+    const p = { ...profile, board_type: "longboard" as const };
+    expect(scoreSpot(p, meta, { ...now, score: 14 }).match).toBe("fair");
+    expect(scoreSpot(p, meta, { ...now, score: 30 }).match).toBe("good");
+  });
+});
+
 describe("suitability", () => {
   it("says so when metadata is unavailable", () => {
     const r = scoreSpot(profile, spot("unknown-spot"), now);

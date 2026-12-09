@@ -7,7 +7,7 @@ import { RecommendationCard } from "@/components/recommendation-card";
 import { getProfile, listSavedSpotIds } from "@/lib/data";
 import { dayLabel, timeLabel } from "@/lib/format";
 import { fetchDirectory } from "@/lib/openswells";
-import { parseOverrides, toQueryString } from "@/lib/overrides";
+import { changedPreferences, parseOverrides, toQueryString } from "@/lib/overrides";
 import { getRecommendations } from "@/lib/recommendation-service";
 import { requireUser } from "@/lib/supabase/server";
 import { describeRange } from "@/lib/wave-height";
@@ -33,7 +33,7 @@ export default async function DashboardPage({
 
   const profile = result?.profile ?? saved;
   const recs = result?.recommendations ?? [];
-  const tempKeys = Object.keys(overrides).filter((k) => k !== "date");
+  const changed = changedPreferences(saved, overrides);
   const query = toQueryString(overrides);
   const oldest = recs.map((r) => r.retrievedAt).sort()[0];
   const names = new Map(directory.map((s) => [s.id, s.name]));
@@ -44,17 +44,19 @@ export default async function DashboardPage({
       <main className="mx-auto w-full max-w-6xl px-5 py-8">
         <p className="eyebrow">{profile.location} · within {profile.search_radius_miles} mi</p>
         <h1 className="mt-2 font-display text-4xl text-ocean sm:text-5xl">Where to surf, {profile.display_name}.</h1>
-        <p className="mt-3 text-sm capitalize">
-          {profile.skill_level} · {profile.board_type} ·{" "}
+        <p className="mt-3 text-sm">
+          <span className="capitalize">{profile.skill_level}</span> · {profile.board_type} ·{" "}
           {describeRange(profile.preferred_min_wave_height, profile.preferred_max_wave_height)} ·{" "}
           {profile.wave_preference.replace("-", " ")}
-          <Link href="/profile" className="ml-3 normal-case underline">Edit profile</Link>
+          <Link href="/profile" className="ml-3 underline">Edit profile</Link>
         </p>
 
-        {tempKeys.length > 0 && (
+        <a href="#advisor" className="mt-2 inline-block text-sm font-medium underline lg:hidden">Ask the advisor ↓</a>
+
+        {changed.length > 0 && (
           <div role="status" className="mt-5 flex flex-wrap items-center justify-between gap-3 border border-ocean bg-seafoam/50 px-4 py-3 text-sm">
             <p>
-              <strong>Temporary preferences in use</strong> ({tempKeys.map((k) => k.replaceAll("_", " ")).join(", ")}). Your
+              <strong>Temporary preferences in use</strong> ({changed.join(", ")}). Your
               saved profile is unchanged.
             </p>
             <Link href="/dashboard" className="btn-quiet">Reset to my profile</Link>
@@ -112,7 +114,7 @@ export default async function DashboardPage({
           </section>
 
           <aside className="space-y-6">
-            <Advisor overrides={overrides} />
+            <div id="advisor"><Advisor overrides={overrides} /></div>
             <section className="card p-5">
               <h2 className="font-display text-xl text-ocean">Saved spots</h2>
               {savedIds.length === 0 ? (

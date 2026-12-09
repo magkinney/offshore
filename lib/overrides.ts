@@ -20,6 +20,20 @@ export function toQueryString(overrides: Overrides): string {
   return s ? `?${s}` : "";
 }
 
+/** Names of overrides that actually differ from the saved profile (date is not a preference). */
+export function changedPreferences(saved: SurferProfile, o: Overrides): string[] {
+  const savedValues: Record<Exclude<keyof Overrides, "date">, unknown> = {
+    min_wave_height: saved.preferred_min_wave_height,
+    max_wave_height: saved.preferred_max_wave_height,
+    board_type: saved.board_type,
+    wave_preference: saved.wave_preference,
+    search_radius_miles: saved.search_radius_miles,
+  };
+  return Object.entries(savedValues)
+    .filter(([key, value]) => o[key as keyof Overrides] !== undefined && o[key as keyof Overrides] !== value)
+    .map(([key]) => key.replaceAll("_", " "));
+}
+
 /** Returns a new profile for this request only; the saved profile is untouched. */
 export function applyOverrides(profile: SurferProfile, o: Overrides): SurferProfile {
   let min = o.min_wave_height ?? profile.preferred_min_wave_height;

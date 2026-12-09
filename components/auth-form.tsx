@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
+import { submitWithoutReset } from "@/components/submit-without-reset";
 import { signIn, signUp, type FormState } from "@/app/actions";
 
 export function AuthForm({ mode, notice }: { mode: "login" | "signup"; notice?: string }) {
@@ -14,7 +15,7 @@ export function AuthForm({ mode, notice }: { mode: "login" | "signup"; notice?: 
     <main className="mx-auto w-full max-w-sm px-5 py-16">
       <p className="eyebrow">{isLogin ? "Welcome back" : "Join the lineup"}</p>
       <h1 className="mt-2 font-display text-4xl text-ocean">{isLogin ? "Sign in" : "Create account"}</h1>
-      <form action={action} className="mt-8 space-y-4">
+      <form action={action} onSubmit={submitWithoutReset(action)} className="mt-8 space-y-4">
         <label className="block">
           <span className="label">Email</span>
           <input name="email" type="email" required autoComplete="email" className="field" />
