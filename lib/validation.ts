@@ -37,11 +37,11 @@ export const spotIdSchema = z.string().regex(/^[a-z0-9-]{1,120}$/);
  */
 export const overridesSchema = z.strictObject({
   date: z.iso.date().optional(),
-  min_wave_height: z.coerce.number().min(0).max(30).optional(),
-  max_wave_height: z.coerce.number().min(0).max(30).optional(),
+  min_wave_height: z.number().min(0).max(30).optional(),
+  max_wave_height: z.number().min(0).max(30).optional(),
   board_type: z.enum(BOARD_TYPES).optional(),
   wave_preference: z.enum(WAVE_PREFERENCES).optional(),
-  search_radius_miles: z.coerce.number().int().min(5).max(150).optional(),
+  search_radius_miles: z.number().int().min(5).max(150).optional(),
 });
 
 export type Overrides = z.infer<typeof overridesSchema>;

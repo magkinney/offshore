@@ -33,7 +33,13 @@ export const CAPS = {
   heightFarOutside: 40,
   veryWeakForecast: 59, // below "good"
   weakForecast: 74, // below "great"
+  wellAboveMax: 44, // "poor": noticeably bigger than the surfer asked for
+  // Missing suitability information is not evidence that a spot is safe.
+  unknownSkillBeginner: 59, // below "good"
+  unknownSkill: 74, // below "great"
 } as const;
+/** Feet above the preferred maximum at which the wellAboveMax cap applies. */
+const OVERSIZE_MARGIN_FT = 1;
 const BEGINNER_LARGE_SURF_FT = 4.5;
 
 export const MATCH_THRESHOLDS: [number, MatchLevel][] = [
@@ -91,6 +97,7 @@ export function scoreSpot(
   else if (h > max) say("negative", `Forecast wave height (${h} ft) exceeds your preferred ${range}.`);
   else say("negative", `Forecast wave height (${h} ft) is below your preferred ${range}.`);
   if (heightFit === 0) caps.push(CAPS.heightFarOutside);
+  if (h - max > OVERSIZE_MARGIN_FT) caps.push(CAPS.wellAboveMax);
 
   if (conditions.score === null) {
     add(WEIGHTS.forecastQuality, UNKNOWN_CREDIT);
@@ -118,7 +125,12 @@ export function scoreSpot(
   if (!meta) {
     add(WEIGHTS.skill, UNKNOWN_CREDIT);
     add(WEIGHTS.board, UNKNOWN_CREDIT);
-    say("unknown", "Skill and board suitability information is unavailable for this spot.");
+    const beginner = profile.skill_level === "beginner";
+    caps.push(beginner ? CAPS.unknownSkillBeginner : CAPS.unknownSkill);
+    say(
+      "unknown",
+      `Skill and board suitability information is unavailable, so this spot cannot rate above ${beginner ? "Fair" : "Good"}.`,
+    );
   } else {
     const required = SKILL_LEVELS.indexOf(meta.minSkill);
     if (level >= required) {

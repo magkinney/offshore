@@ -5,6 +5,7 @@
  */
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { mergeOverrides } from "@/lib/overrides";
 import { getRecommendations } from "@/lib/recommendation-service";
 import { SPOT_METADATA } from "@/lib/spot-metadata";
 import { overridesSchema, type Overrides } from "@/lib/validation";
@@ -120,11 +121,14 @@ export async function askAdvisor(args: {
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const use of toolUses) {
       const parsed = overridesSchema.safeParse(use.input);
-      if (use.name !== TOOL.name || !parsed.success) {
+      const inverted =
+        parsed.success &&
+        (parsed.data.min_wave_height ?? 0) > (parsed.data.max_wave_height ?? Infinity);
+      if (use.name !== TOOL.name || !parsed.success || inverted) {
         results.push({ type: "tool_result", tool_use_id: use.id, is_error: true, content: "Invalid arguments. Nothing changed." });
         continue;
       }
-      overrides = { ...overrides, ...parsed.data };
+      overrides = mergeOverrides(overrides, parsed.data);
       const updated = await recommend(args.profile, overrides);
       // An unavailable date falls back; keep the stored override truthful.
       if (overrides.date && overrides.date !== updated.date) overrides = { ...overrides, date: updated.date };

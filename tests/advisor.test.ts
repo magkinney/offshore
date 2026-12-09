@@ -36,4 +36,21 @@ describe("advisor preference overrides", () => {
     expect(recommend).toHaveBeenCalledTimes(1);
     expect(m.create.mock.calls[1][0].messages.at(-1).content[0].is_error).toBe(true);
   });
+
+  it("rejects null numbers and inverted ranges from the model", async () => {
+    for (const input of [{ max_wave_height: null }, { min_wave_height: 6, max_wave_height: 2 }]) {
+      const m = model(input);
+      const out = await run(m);
+      expect(out.overrides).toEqual({});
+      expect(m.create.mock.calls[1][0].messages.at(-1).content[0].is_error).toBe(true);
+    }
+  });
+
+  it("does not widen the range when asked for smaller waves after bigger ones", async () => {
+    const out = await askAdvisor({
+      profile, overrides: { min_wave_height: 6, max_wave_height: 8 }, message: "smaller", history: [],
+      client: model({ max_wave_height: 2 }).client, recommend: vi.fn(async () => result("2026-12-09")),
+    });
+    expect(out.overrides).toEqual({ max_wave_height: 2 });
+  });
 });

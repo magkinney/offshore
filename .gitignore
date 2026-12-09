@@ -42,3 +42,6 @@ next-env.d.ts
 
 # keep the placeholder template
 !.env.example
+
+# Supabase CLI local state (project ref, connection details)
+supabase/.temp/
