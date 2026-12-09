@@ -102,7 +102,12 @@ export function scoreSpot(
 
   const radius = profile.search_radius_miles;
   add(WEIGHTS.distance, Math.max(0, 1 - 0.8 * (spot.distanceMiles / radius)));
-  say("positive", `About ${spot.distanceMiles.toFixed(0)} mi away, within your ${radius} mi radius.`);
+  // Saved spots can be viewed from outside the search radius.
+  const inRange = spot.distanceMiles <= radius;
+  say(
+    inRange ? "positive" : "negative",
+    `About ${spot.distanceMiles.toFixed(0)} mi away, ${inRange ? "within" : "outside"} your ${radius} mi radius.`,
+  );
 
   const level = SKILL_LEVELS.indexOf(profile.skill_level);
   if (!meta) {
