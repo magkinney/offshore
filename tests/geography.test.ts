@@ -26,11 +26,25 @@ describe("spotsWithinRadius", () => {
 });
 
 describe("selectCandidates", () => {
-  const nearby = Array.from({ length: 30 }, (_, i) => ({ ...spot(`s${i}`, 0, 0), distanceMiles: i }));
-  it("caps the count and reserves room for farther curated spots", () => {
-    const ids = selectCandidates(nearby, 10, (id) => id === "s25").map((s) => s.id);
-    expect(ids).toHaveLength(10);
-    expect(ids).toContain("s25");
-    expect(ids).toContain("s0");
+  // A dense coast: a spot every half mile out to 150 miles.
+  const coast = Array.from({ length: 301 }, (_, i) => ({ ...spot(`s${i}`, 0, 0), distanceMiles: i / 2 }));
+  const pick = (radius: number, priority: (id: string) => boolean = () => false) =>
+    selectCandidates(coast.filter((s) => s.distanceMiles <= radius), 12, priority);
+  const farthest = (radius: number) => Math.max(...pick(radius).map((s) => s.distanceMiles));
+
+  it("reaches farther each time the radius expands past a band", () => {
+    expect(farthest(30)).toBeGreaterThan(farthest(15));
+    expect(farthest(60)).toBeGreaterThan(30);
+    expect(farthest(100)).toBeGreaterThan(60);
+    expect(farthest(150)).toBeGreaterThan(100);
   });
+  it("stays capped and keeps nearby spots", () => {
+    const result = pick(150);
+    expect(result).toHaveLength(12);
+    expect(result.filter((s) => s.distanceMiles <= 30).length).toBeGreaterThanOrEqual(6);
+  });
+  it("prefers curated spots within a band", () => {
+    expect(pick(100, (id) => id === "s180").map((s) => s.id)).toContain("s180");
+  });
+  it("returns everything when there are fewer spots than slots", () => expect(pick(2)).toHaveLength(5));
 });

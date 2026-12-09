@@ -52,6 +52,7 @@ export function summarize(r: Result) {
     today: r.today,
     showing_date: r.date,
     available_dates: r.dates,
+    spots_not_loaded: r.gaps,
     preferences_in_use: {
       location: r.profile.location,
       skill_level: r.profile.skill_level,

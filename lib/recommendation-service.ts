@@ -2,7 +2,7 @@ import "server-only";
 import { selectCandidates, spotsWithinRadius } from "@/lib/geography";
 import { fetchDirectory, fetchForecasts } from "@/lib/openswells";
 import { applyOverrides } from "@/lib/overrides";
-import { rankSpots } from "@/lib/recommendations";
+import { isStale, rankSpots } from "@/lib/recommendations";
 import { SPOT_METADATA } from "@/lib/spot-metadata";
 import type { Overrides } from "@/lib/validation";
 import type { SpotForecast, SurferProfile } from "@/types";
@@ -24,7 +24,8 @@ export async function getRecommendations(saved: SurferProfile, overrides: Overri
     profile.search_radius_miles,
   );
   const candidates = selectCandidates(nearby, CANDIDATE_LIMIT, (id) => id in SPOT_METADATA);
-  const { forecasts, unavailable, failed } = await fetchForecasts(candidates.map((s) => s.id));
+  const batch = await fetchForecasts(candidates.map((s) => s.id));
+  const { forecasts } = batch;
 
   const today = pacificToday();
   const dates = availableDates(forecasts, today);
@@ -38,7 +39,11 @@ export async function getRecommendations(saved: SurferProfile, overrides: Overri
     forecasts,
     nearbyCount: nearby.length,
     checkedCount: candidates.length,
-    missingCount: unavailable.length + failed.length,
+    gaps: {
+      unavailable: batch.unavailable.length,
+      rateLimited: batch.rateLimited.length,
+      failed: batch.failed.length,
+    },
     recommendations: rankSpots(profile, candidates, forecasts, date, today),
   };
 }
@@ -46,7 +51,7 @@ export async function getRecommendations(saved: SurferProfile, overrides: Overri
 export function availableDates(forecasts: Map<string, SpotForecast>, today: string): string[] {
   const dates = new Set<string>();
   for (const f of forecasts.values()) {
-    if (f.current) dates.add(today);
+    if (f.current && !isStale(f.retrievedAt)) dates.add(today);
     for (const d of f.days) if (d.date >= today) dates.add(d.date);
   }
   return [...dates].sort().slice(0, 7);

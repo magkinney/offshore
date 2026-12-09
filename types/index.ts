@@ -83,4 +83,6 @@ export interface Recommendation {
   forecastRating: string | null;
   current: CurrentConditions | null;
   retrievedAt: string;
+  /** Retrieved too long ago to call anything "current". */
+  stale: boolean;
 }

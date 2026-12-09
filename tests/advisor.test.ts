@@ -5,7 +5,7 @@ import type { SurferProfile } from "@/types";
 
 const profile = { board_type: "longboard", location: "Malibu" } as SurferProfile;
 const result = (date: string) =>
-  ({ today: "2026-12-09", date, dates: ["2026-12-09", "2026-12-10"], profile, recommendations: [], forecasts: new Map() }) as never;
+  ({ today: "2026-12-09", date, dates: ["2026-12-09", "2026-12-10"], profile, recommendations: [], forecasts: new Map(), gaps: { unavailable: 0, rateLimited: 0, failed: 0 } }) as never;
 
 /** Scripted model: first asks for the tool with `input`, then answers. */
 function model(input: unknown) {

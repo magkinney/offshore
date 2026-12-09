@@ -25,6 +25,17 @@ export const WEIGHTS = {
 const UNKNOWN_CREDIT = 0.5;
 /** Feet outside the preferred range at which wave-height credit reaches zero. */
 const HEIGHT_TOLERANCE_FT = 2;
+/**
+ * Distance at which distance credit reaches zero. Fixed on purpose: widening the
+ * search radius must not raise the score of a spot that has not moved.
+ */
+const DISTANCE_SCALE_MILES = 75;
+/** Older "current" readings are not presented or scored as current. */
+export const STALE_AFTER_MINUTES = 90;
+
+export function isStale(retrievedAt: string, now = Date.now()): boolean {
+  return now - Date.parse(retrievedAt) > STALE_AFTER_MINUTES * 60_000;
+}
 
 /** Ceilings applied after weighting, so a good score cannot hide a serious mismatch. */
 export const CAPS = {
@@ -62,9 +73,14 @@ export interface Conditions {
   rating: string | null;
 }
 
-/** Today uses current conditions; other dates use that day's forecast. */
-export function conditionsFor(forecast: SpotForecast, date: string, today: string): Conditions | null {
-  if (date === today && forecast.current) {
+/** Today uses fresh current conditions; stale data and other dates use the daily forecast. */
+export function conditionsFor(
+  forecast: SpotForecast,
+  date: string,
+  today: string,
+  now = Date.now(),
+): Conditions | null {
+  if (date === today && forecast.current && !isStale(forecast.retrievedAt, now)) {
     const c = forecast.current;
     return { basis: "current", surf: c.surf, heightFt: c.surfHiFt, score: c.score, rating: c.rating };
   }
@@ -113,7 +129,7 @@ export function scoreSpot(
   }
 
   const radius = profile.search_radius_miles;
-  add(WEIGHTS.distance, Math.max(0, 1 - 0.8 * (spot.distanceMiles / radius)));
+  add(WEIGHTS.distance, Math.max(0, 1 - spot.distanceMiles / DISTANCE_SCALE_MILES));
   // Saved spots can be viewed from outside the search radius.
   const inRange = spot.distanceMiles <= radius;
   say(
@@ -177,11 +193,12 @@ export function rankSpots(
   forecasts: Map<string, SpotForecast>,
   date: string,
   today: string,
+  now = Date.now(),
 ): Recommendation[] {
   return spots
     .flatMap((spot): Recommendation[] => {
       const forecast = forecasts.get(spot.id);
-      const conditions = forecast && conditionsFor(forecast, date, today);
+      const conditions = forecast && conditionsFor(forecast, date, today, now);
       if (!forecast || !conditions) return [];
       return [
         {
@@ -194,6 +211,7 @@ export function rankSpots(
           forecastRating: conditions.rating,
           current: conditions.basis === "current" ? forecast.current : null,
           retrievedAt: forecast.retrievedAt,
+          stale: isStale(forecast.retrievedAt, now),
         },
       ];
     })

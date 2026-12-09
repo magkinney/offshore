@@ -11,7 +11,7 @@ const profile: SurferProfile = {
 };
 const spot = (id: string, distanceMiles = 5): NearbySpot => ({ id, name: id, lat: 0, lon: 0, region: "", distanceMiles });
 const forecast = (id: string, heightFt: number, score: number): SpotForecast => ({
-  id, name: id, lat: 0, lon: 0, region: "", attribution: "", retrievedAt: "2026-12-09T00:00:00Z",
+  id, name: id, lat: 0, lon: 0, region: "", attribution: "", retrievedAt: new Date().toISOString(),
   current: { surf: "x", surfHiFt: heightFt, rating: "fair", score, swellFt: null, swellPeriodS: null, swellDir: null, windMph: 3, windDir: "NE" },
   days: [{ date: "2026-12-10", day: "Thu", surf: "y", heightFt: 8, condition: "fair", score }],
 });
@@ -156,5 +156,25 @@ describe("regression: no numeric coercion of AI arguments", () => {
       max_wave_height: 3.5,
       search_radius_miles: 40,
     });
+  });
+});
+
+describe("regression: radius and freshness", () => {
+  it("scores a spot the same whatever the search radius", () => {
+    const at = (search_radius_miles: number) =>
+      scoreSpot({ ...profile, search_radius_miles }, spot("doheny", 20), now).compatibility;
+    expect(at(150)).toBe(at(30));
+  });
+
+  const old = { ...forecast("right", 3, 60), retrievedAt: new Date(Date.now() - 3 * 3600_000).toISOString() };
+  old.days = [{ date: "2026-12-09", day: "Wed", surf: "d", heightFt: 5, condition: "fair", score: 40 }];
+
+  it("does not score or label stale readings as current", () => {
+    const [r] = rankSpots(profile, [spot("right")], new Map([["right", old]]), "2026-12-09", "2026-12-09");
+    expect(r).toMatchObject({ basis: "daily", stale: true, current: null, heightFt: 5 });
+  });
+  it("treats recent readings as current", () => {
+    const recent = { ...old, retrievedAt: new Date(Date.now() - 30 * 60_000).toISOString() };
+    expect(conditionsFor(recent, "2026-12-09", "2026-12-09")?.basis).toBe("current");
   });
 });

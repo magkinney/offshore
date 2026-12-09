@@ -6,7 +6,22 @@ const BASE_URL = "https://openswells.com/api";
 const TIMEOUT_MS = 6000;
 export const FORECAST_TTL_SECONDS = 30 * 60;
 export const DIRECTORY_TTL_SECONDS = 24 * 60 * 60;
-export const MAX_CONCURRENCY = 4;
+export const MAX_CONCURRENCY = 3;
+export const MAX_RETRIES = 1;
+/** Longer waits than this are not worth holding a page open for. */
+const MAX_RETRY_WAIT_MS = 3000;
+const DEFAULT_RETRY_WAIT_MS = 1000;
+
+export class ForecastRateLimitError extends Error {}
+
+/** Retry-After is either a number of seconds or an HTTP date. */
+export function retryDelayMs(header: string | null, now = Date.now()): number {
+  if (!header?.trim()) return DEFAULT_RETRY_WAIT_MS;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const date = Date.parse(header);
+  return Number.isNaN(date) ? DEFAULT_RETRY_WAIT_MS : Math.max(0, date - now);
+}
 
 /** Numbers sometimes arrive as strings. Blank or garbage becomes null, never 0. */
 const numeric = z.preprocess((v) => {
@@ -100,13 +115,29 @@ export function parseForecast(data: unknown, retrievedAt: string): SpotForecast 
   };
 }
 
+/** Retries 429/503 a bounded number of times, never sooner than Retry-After asks. */
+async function request(path: string, revalidate: number): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`${BASE_URL}${path}`, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      next: { revalidate }, // Next's shared data cache (200s only); safe because this data is public
+      headers: { accept: "application/json" },
+    });
+    if (res.ok) return res;
+    if (attempt < MAX_RETRIES && (res.status === 429 || res.status === 503)) {
+      const wait = retryDelayMs(res.headers.get("retry-after"));
+      if (wait <= MAX_RETRY_WAIT_MS) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        continue;
+      }
+    }
+    if (res.status === 429) throw new ForecastRateLimitError(`OpenSwells ${path} is rate limited`);
+    throw new Error(`OpenSwells ${path} returned ${res.status}`);
+  }
+}
+
 async function getJson(path: string, revalidate: number) {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    next: { revalidate }, // Next's shared data cache; safe because this data is public
-    headers: { accept: "application/json" },
-  });
-  if (!res.ok) throw new Error(`OpenSwells ${path} returned ${res.status}`);
+  const res = await request(path, revalidate);
   // The Date header is cached with the body, so it reflects the real retrieval time.
   const date = Date.parse(res.headers.get("date") ?? "");
   return {
@@ -127,29 +158,34 @@ export async function fetchForecast(id: string): Promise<SpotForecast | null> {
   return parseForecast(data, retrievedAt);
 }
 
+export interface ForecastBatch {
+  forecasts: Map<string, SpotForecast>;
+  unavailable: string[]; // upstream answered: there is no forecast
+  rateLimited: string[]; // upstream asked us to slow down
+  failed: string[]; // timeout, server error or invalid response
+}
+
 /** Fetch several forecasts with bounded concurrency; one failure never fails the batch. */
 export async function fetchForecasts(
   ids: string[],
   fetchOne: (id: string) => Promise<SpotForecast | null> = fetchForecast,
   concurrency = MAX_CONCURRENCY,
-): Promise<{ forecasts: Map<string, SpotForecast>; unavailable: string[]; failed: string[] }> {
-  const forecasts = new Map<string, SpotForecast>();
-  const unavailable: string[] = [];
-  const failed: string[] = [];
+): Promise<ForecastBatch> {
+  const batch: ForecastBatch = { forecasts: new Map(), unavailable: [], rateLimited: [], failed: [] };
   const queue = [...ids];
 
   async function worker() {
     for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
       try {
         const forecast = await fetchOne(id);
-        if (forecast) forecasts.set(id, forecast);
-        else unavailable.push(id);
+        if (forecast) batch.forecasts.set(id, forecast);
+        else batch.unavailable.push(id);
       } catch (error) {
         console.warn(`Forecast failed for ${id}:`, error instanceof Error ? error.message : error);
-        failed.push(id);
+        (error instanceof ForecastRateLimitError ? batch.rateLimited : batch.failed).push(id);
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, ids.length) }, worker));
-  return { forecasts, unavailable, failed };
+  return batch;
 }
