@@ -2,7 +2,7 @@
  * Runs the real migration in an in-process Postgres (PGlite) with a minimal
  * stand-in for Supabase's auth schema, then exercises constraints and RLS.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -32,7 +32,10 @@ beforeAll(async () => {
     grant usage on schema auth to anon, authenticated;
     insert into auth.users values ('${ALICE}'), ('${BOB}');
   `);
-  await db.exec(readFileSync("supabase/migrations/20261209000000_init.sql", "utf8"));
+  // Every migration, in the order Supabase would apply them.
+  for (const file of readdirSync("supabase/migrations").sort()) {
+    await db.exec(readFileSync(`supabase/migrations/${file}`, "utf8"));
+  }
 }, 30_000);
 
 describe("schema and row-level security", () => {
@@ -70,13 +73,35 @@ describe("schema and row-level security", () => {
     await expect(as(null, "select consume_advisor_request()")).rejects.toThrow(/permission denied/);
   });
 
-  it("rate limits advisor requests and hides the counter table", async () => {
+  const consume = async (user: string) =>
+    (await as(user, "select consume_advisor_request() as ok")).rows[0].ok;
+  /** Seed past requests as the table owner. */
+  const seed = async (user: string, count: number, age: string) => {
+    await db.exec(`reset role; insert into advisor_requests (user_id, created_at)
+      select '${user}', now() - interval '${age}' from generate_series(1, ${count})`);
+  };
+  const clear = () => db.exec("reset role; delete from advisor_requests");
+
+  it("allows 5 advisor requests per 10 minutes per user and hides the counter table", async () => {
+    await clear();
     const results = [];
-    for (let i = 0; i < 11; i++) {
-      results.push((await as(ALICE, "select consume_advisor_request() as ok")).rows[0].ok);
-    }
-    expect(results).toEqual([...Array(10).fill(true), false]);
-    expect((await as(BOB, "select consume_advisor_request() as ok")).rows[0].ok).toBe(true);
+    for (let i = 0; i < 6; i++) results.push(await consume(ALICE));
+    expect(results).toEqual([true, true, true, true, true, false]);
+    expect(await consume(BOB)).toBe(true);
     await expect(as(ALICE, "delete from advisor_requests")).rejects.toThrow(/permission denied/);
+  });
+
+  it("allows 20 per day per user", async () => {
+    await clear();
+    await seed(ALICE, 19, "2 hours");
+    expect(await consume(ALICE)).toBe(true);
+    expect(await consume(ALICE)).toBe(false);
+  });
+
+  it("allows 100 per day across all users", async () => {
+    await clear();
+    await seed(ALICE, 99, "2 hours");
+    expect(await consume(BOB)).toBe(true);
+    expect(await consume(BOB)).toBe(false);
   });
 });

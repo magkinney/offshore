@@ -18,7 +18,7 @@ Forecast apps show swell height, period, direction, wind and ratings, then leave
 - Save and unsave spots
 - AI advisor that turns requests ("smaller tomorrow, on my fish") into validated overrides and re-ranks
 
-See [What has and has not been verified](#what-has-and-has-not-been-verified).
+See [What is not covered](#what-is-not-covered) for the limits of testing.
 
 ## Not built
 
@@ -60,7 +60,7 @@ Supabase              OpenSwells          Anthropic
 
 ## Local setup
 
-Requires Node 20.9+ and pnpm 10.
+Requires Node 22.12+ or 24+ (the test runner needs it; the app itself runs on Node 20.9+) and pnpm 10.
 
 ```bash
 pnpm install
@@ -77,9 +77,14 @@ pnpm dev                     # http://localhost:3000
 
 A variable already exported in your shell takes precedence over `.env.local`.
 
-## Database migration
+## Database migrations
 
-In the Supabase dashboard open **SQL Editor**, paste `supabase/migrations/20261209000000_init.sql` and run it once. With the Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`.
+In the Supabase dashboard open **SQL Editor** and run each file in `supabase/migrations/` once, in filename order:
+
+1. `20261209000000_init.sql`: tables, constraints, row-level security, grants, rate-limit function
+2. `20261209150000_tighten_advisor_limits.sql`: lower advisor limits
+
+With the Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`. If you applied the first file by hand, mark it as applied before pushing: `supabase migration repair --status applied 20261209000000`.
 
 ## Supabase Auth configuration
 
@@ -106,15 +111,13 @@ pnpm lint
 pnpm build
 ```
 
-Tests cover distance and radius filtering, wave-height fit, ranking, missing data, invalid API responses, partial failures, invalid AI arguments, and, by running the real migration in PGlite, constraints, duplicate saves, cross-user isolation and the rate limit.
+The tests in `tests/` cover distance and radius filtering, distance-band candidate selection, wave-height fit, ranking and score caps, freshness, override merging and validation, invalid API responses, rate-limit retries and partial failures, the advisor tool loop with a scripted model, and, by running the migrations in PGlite with a stand-in `auth` schema, constraints, duplicate saves, cross-user isolation and the rate limits.
 
-### What has and has not been verified
+### What is not covered
 
-Verified during development: automated tests, type check, lint, production build, and a scripted Chrome run (sign-up through sign-out, two users, saved spots, overrides, phone width) using **live OpenSwells data** with a **local stand-in** for Supabase (backed by the real migration) and a **scripted fake** model.
+There are no browser tests, and no tests for pages, Server Actions, the advisor route or authentication. Browser checks during development used throwaway scripts that are not in this repository.
 
-**Not yet verified:** a real Supabase project (including email confirmation and session refresh), a real Anthropic model (answer quality and tool-calling behaviour), and a Vercel deployment.
-
-Manual checklist after configuring: register two accounts; confirm each sees only its own profile and saved spots; sign out and back in; ask the advisor "I want smaller waves tomorrow and I'm bringing my fish".
+Behaviour against a real Anthropic model and a Vercel deployment has not been verified. Check by hand against real services: register two accounts and confirm each sees only its own profile and saved spots; sign out and back in; ask the advisor "I want smaller waves tomorrow and I'm bringing my fish".
 
 ## How scoring works
 
@@ -125,11 +128,24 @@ Compatibility (0–100) is OFFSHORE's personal score. It is separate from the Op
 | Wave height against your range (fades to zero 2 ft outside) | 40 |
 | OpenSwells quality score | 25 |
 | Skill suitability | 15 |
-| Distance | 10 |
+| Distance (fixed scale, zero at 75 mi, independent of your radius) | 10 |
 | Board compatibility | 5 |
 | Wave character (skipped if "no preference") | 5 |
 
-Unknown information earns half credit and is labelled unavailable. Caps stop a good total hiding a serious problem: above your skill level (30), beginner in surf over 4.5 ft (35), height far outside your range (40), forecast quality under 20 (59) or under 35 (74). Great is 75+, good 60+, fair 45+, otherwise poor.
+Unknown information earns half credit and is labelled unavailable. Caps stop a good total hiding a serious problem:
+
+| Situation | Highest score |
+|---|---|
+| Above your skill level | 30 |
+| Beginner in surf over 4.5 ft | 35 |
+| Height 2 ft or more outside your range | 40 |
+| More than 1 ft over your maximum | 44 |
+| Beginner at a spot with unknown suitability | 59 |
+| Forecast quality under 20 | 59 |
+| Forecast quality under 35 | 74 |
+| Unknown suitability (intermediate and advanced) | 74 |
+
+Great is 75+, good 60+, fair 45+, otherwise poor.
 
 Wave labels (approximate feet): ankle 0–1, knee 1–2, waist 2–3, chest 3–4.5, head 4.5–6, overhead 6–9, double overhead 9+.
 
@@ -137,20 +153,21 @@ Wave labels (approximate feet): ankle 0–1, knee 1–2, waist 2–3, chest 3–
 
 - **The model never ranks.** It reads retrieved data and may call one tool; the deterministic engine does the ranking. Skill level cannot be overridden by chat because it drives safety caps.
 - **Overrides live in the URL.** No client state store; reset is a link, and nothing is written to the database.
-- **12 candidates per search.** Up to half are reserved for curated spots, otherwise widening the radius on a dense coast would change nothing.
-- **Caching.** Next's data cache holds forecasts for 30 minutes and the directory for 24 hours. Only public data goes through it. It is stale-while-revalidate, so the first visitor after expiry can see older data; the retrieval time is shown.
+- **12 candidates per search**, dealt across distance bands (15, 30, 60, 100 miles and beyond), curated spots first within each. A wider radius reaches farther coast without more requests.
+- **Caching.** Next's data cache holds forecasts for 30 minutes and the directory for 24 hours. Only public data goes through it. It is stale-while-revalidate, so the first visitor after expiry can see older data. Retrieval times are shown, and readings over 90 minutes old are not scored or labelled as current.
+- **Rate limits upstream.** Three requests at a time; one retry on 429 or 503, honouring `Retry-After` up to 3 seconds.
 - **Cache Components is disabled** to keep one simple caching model.
 - **Authorization is in the database.** The app uses the publishable key with the user's session; there is no service-role key.
-- **Rate limiting in Postgres** (10 per 10 minutes and 40 per day per user, 500 per day overall) so it survives serverless restarts without another service.
+- **Rate limiting in Postgres** (5 per 10 minutes and 20 per day per user, 100 per day overall) so it survives serverless restarts without another service.
 
 ## Known limitations
 
-- Spot notes in `lib/spot-metadata.ts` are general surf knowledge written during development, **not verified** by a local source. Other spots are marked unknown.
+- Spot notes in `lib/spot-metadata.ts` are general surf knowledge written during development, **not verified** by a local source. They are labelled unverified in the app. Other spots are marked unknown, including some that duplicate or neighbour a listed one.
 - "Today" uses US Pacific time.
 - Distances are straight-line, so a spot across water or a headland can look closer than it is.
 - The spot directory contains near-duplicate and unevenly named entries.
 - A request counts against the advisor limit even if the model call then fails. A user can burn their own quota by calling the database function directly, and many accounts could exhaust the overall daily cap.
-- With a cold cache and a slow upstream, the dashboard can take several seconds (6 s timeout per request, 4 at a time).
+- With a cold cache and a slow upstream, the dashboard can take several seconds (6 s timeout per request, 3 at a time).
 
 ## Future improvements
 

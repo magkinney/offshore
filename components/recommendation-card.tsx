@@ -75,7 +75,7 @@ export function RecommendationCard({
       </div>
 
       <dl className="my-4 grid grid-cols-2 gap-4 border-y border-ocean/15 py-4 sm:grid-cols-4">
-        <Stat label={rec.basis === "current" ? "Surf now" : "Surf (day)"} value={rec.surf} />
+        <Stat label={rec.basis === "current" ? "Surf now" : "Surf, daily summary"} value={rec.surf} />
         <Stat
           label="OpenSwells quality"
           value={`${rec.forecastRating ?? "n/a"}${rec.forecastScore === null ? "" : ` ${rec.forecastScore}/100`}`}

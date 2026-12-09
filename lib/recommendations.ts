@@ -151,19 +151,19 @@ export function scoreSpot(
     const required = SKILL_LEVELS.indexOf(meta.minSkill);
     if (level >= required) {
       add(WEIGHTS.skill, 1);
-      say("positive", `Generally manageable at ${profile.skill_level} level.`);
+      say("positive", `Unverified notes suggest it can suit ${profile.skill_level} surfers; judge conditions yourself.`);
     } else {
       add(WEIGHTS.skill, 0);
       caps.push(CAPS.aboveSkill);
-      say("negative", `Usually suited to ${meta.minSkill} surfers or above.`);
+      say("negative", `Unverified notes suggest it suits ${meta.minSkill} surfers or above.`);
     }
     const boardOk = meta.boards.includes(profile.board_type);
     add(WEIGHTS.board, boardOk ? 1 : 0);
     say(
       boardOk ? "positive" : "negative",
       boardOk
-        ? `Generally compatible with a ${profile.board_type}.`
-        : `Not a typical ${profile.board_type} wave.`,
+        ? `Unverified notes suggest it works with a ${profile.board_type}.`
+        : `Unverified notes suggest it is not a typical ${profile.board_type} wave.`,
     );
   }
 
@@ -172,7 +172,7 @@ export function scoreSpot(
     else {
       const ok = meta.character === profile.wave_preference;
       add(WEIGHTS.character, ok ? 1 : 0);
-      say(ok ? "positive" : "negative", `Usually ${meta.character}; you asked for ${profile.wave_preference}.`);
+      say(ok ? "positive" : "negative", `Unverified notes describe it as ${meta.character}; you asked for ${profile.wave_preference}.`);
     }
   }
 

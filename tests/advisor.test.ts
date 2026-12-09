@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { askAdvisor } from "@/lib/advisor";
+import { askAdvisor, summarize } from "@/lib/advisor";
 import type { SurferProfile } from "@/types";
 
 const profile = { board_type: "longboard", location: "Malibu" } as SurferProfile;
@@ -52,5 +52,22 @@ describe("advisor preference overrides", () => {
       client: model({ max_wave_height: 2 }).client, recommend: vi.fn(async () => result("2026-12-09")),
     });
     expect(out.overrides).toEqual({ max_wave_height: 2 });
+  });
+});
+
+describe("data sent to the model", () => {
+  it("names every forecast field and marks spot notes unverified", () => {
+    const day = { date: "2026-12-10", day: "Thu", surf: "2-3ft", heightFt: 2.5, condition: "fair", score: 40 };
+    const rec = (id: string) => ({ spot: { id, name: id, distanceMiles: 3 }, reasons: [], current: null, basis: "daily", stale: false });
+    const [known, unknown] = summarize({
+      ...(result("2026-12-10") as object),
+      recommendations: [rec("doheny"), rec("somewhere-else")],
+      forecasts: new Map([["doheny", { days: [day] }]]),
+    } as never).spots;
+    expect(known.daily_summaries![0]).toEqual({
+      date: "2026-12-10", surf_range: "2-3ft", wave_height_ft: 2.5, openswells_quality_0_to_100: 40, condition: "fair",
+    });
+    expect(known.unverified_spot_notes).toMatchObject({ verified: false });
+    expect(unknown.unverified_spot_notes).toBeNull();
   });
 });

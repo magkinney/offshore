@@ -64,7 +64,7 @@ export default async function SpotPage({
             <h1 className="mt-2 font-display text-5xl text-ocean">{spot.name}</h1>
             <p className="mt-2 text-sm">
               {meta
-                ? `${meta.breakType} · usually ${meta.character} · ${meta.minSkill}+ (general guidance curated by OFFSHORE)`
+                ? `Unverified OFFSHORE notes: ${meta.breakType.toLowerCase()}, often ${meta.character}, ${meta.minSkill} and up. Not safety guidance.`
                 : "Break type, skill level and board suitability are unknown for this spot."}
             </p>
           </div>
@@ -93,7 +93,9 @@ export default async function SpotPage({
             {result && date && (
               <section className="card mt-4 p-6">
                 <div className="flex items-center justify-between">
-                  <h2 className="eyebrow">Your match · {dayLabel(date, today)}</h2>
+                  <h2 className="eyebrow">
+                    Your match · {dayLabel(date, today)} · {conditions!.basis === "current" ? "current conditions" : "daily summary"}
+                  </h2>
                   <p className="flex items-center gap-3">
                     <span className="font-display text-3xl text-ocean">{result.compatibility}</span>
                     <span className={`px-2 py-0.5 text-xs font-medium ${MATCH_STYLE[result.match].className}`}>
@@ -106,8 +108,10 @@ export default async function SpotPage({
             )}
 
             <section className="mt-8">
-              <h2 className="font-display text-2xl text-ocean">Seven-day outlook</h2>
-              <p className="mt-1 text-sm">Daily forecasts. The match column uses your preferences.</p>
+              <h2 className="font-display text-2xl text-ocean">Seven-day daily summaries</h2>
+              <p className="mt-1 text-sm">
+                Each row summarises a whole day, so today&apos;s row and its match can differ from current conditions.
+              </p>
               <div className="card mt-3 overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-ocean/20 text-xs uppercase tracking-wider">
@@ -118,7 +122,10 @@ export default async function SpotPage({
                       const s = scoreSpot(profile, nearby, { basis: "daily", surf: d.surf, heightFt: d.heightFt, score: d.score, rating: d.condition });
                       return (
                         <tr key={d.date}>
-                          <th scope="row" className="px-4 py-3 font-medium">{d.day}</th>
+                          <th scope="row" className="px-4 py-3 font-medium">
+                            {d.day}
+                            {d.date === today && <span className="block text-xs font-normal">Today, whole day</span>}
+                          </th>
                           <td className="px-4 py-3">{d.surf}</td>
                           <td className="px-4 py-3">{d.condition ?? "n/a"} {d.score ?? ""}</td>
                           <td className="px-4 py-3">{s.compatibility} · {s.match}</td>
