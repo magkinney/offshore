@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { z } from "zod";
 import type { Spot, SpotForecast } from "@/types";
 
@@ -146,9 +147,13 @@ async function getJson(path: string, revalidate: number) {
   };
 }
 
-export async function fetchDirectory(): Promise<Spot[]> {
+/**
+ * Read once per page render. The timeout signal disables Next's own fetch
+ * de-duplication, so without cache() the directory is parsed for every caller.
+ */
+export const fetchDirectory = cache(async (): Promise<Spot[]> => {
   return parseDirectory((await getJson("/spots", DIRECTORY_TTL_SECONDS)).data);
-}
+});
 
 export async function fetchForecast(id: string): Promise<SpotForecast | null> {
   const { data, retrievedAt } = await getJson(

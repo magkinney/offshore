@@ -23,28 +23,31 @@ export default async function SpotPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { supabase, user } = await requireUser();
-  const saved = await getProfile(supabase, user.id);
+  // Independent reads start together. The directory is only awaited after the redirect check.
+  const directory = fetchDirectory();
+  directory.catch(() => {}); // handled where it is awaited below
+  const [saved, savedIds] = await Promise.all([
+    getProfile(supabase, user.id),
+    listSavedSpotIds(supabase, user.id),
+  ]);
   if (!saved) redirect("/profile");
 
   const id = spotIdSchema.safeParse((await params).id);
   if (!id.success) notFound();
-  const spot = (await fetchDirectory()).find((s) => s.id === id.data);
+  const spot = (await directory).find((s) => s.id === id.data);
   if (!spot) notFound();
 
   const overrides = parseOverrides(await searchParams);
   const profile = applyOverrides(saved, overrides);
-  const [{ forecast, problem }, savedIds] = await Promise.all([
-    fetchForecast(spot.id)
-      .then((forecast) => ({ forecast, problem: "No forecast is available for this spot." }))
-      .catch((error) => ({
-        forecast: null,
-        problem:
-          error instanceof ForecastRateLimitError
-            ? "OpenSwells is limiting requests right now. Try again in a few minutes."
-            : "The forecast could not be loaded. Try again shortly.",
-      })),
-    listSavedSpotIds(supabase, user.id),
-  ]);
+  const { forecast, problem } = await fetchForecast(spot.id)
+    .then((forecast) => ({ forecast, problem: "No forecast is available for this spot." }))
+    .catch((error) => ({
+      forecast: null,
+      problem:
+        error instanceof ForecastRateLimitError
+          ? "OpenSwells is limiting requests right now. Try again in a few minutes."
+          : "The forecast could not be loaded. Try again shortly.",
+    }));
   const nearby = { ...spot, distanceMiles: haversineMiles(profile.latitude, profile.longitude, spot.lat, spot.lon) };
   const meta = SPOT_METADATA[spot.id];
 

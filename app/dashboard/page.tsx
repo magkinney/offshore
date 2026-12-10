@@ -19,12 +19,14 @@ export default async function DashboardPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { supabase, user } = await requireUser();
-  const saved = await getProfile(supabase, user.id);
+  const [saved, savedIds] = await Promise.all([
+    getProfile(supabase, user.id),
+    listSavedSpotIds(supabase, user.id),
+  ]);
   if (!saved) redirect("/profile");
 
   const overrides = parseOverrides(await searchParams);
-  const [savedIds, { result, rateLimited }, directory] = await Promise.all([
-    listSavedSpotIds(supabase, user.id),
+  const [{ result, rateLimited }, directory] = await Promise.all([
     getRecommendations(saved, overrides)
       .then((result) => ({ result, rateLimited: false }))
       .catch((error) => {
