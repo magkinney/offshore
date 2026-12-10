@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { z } from "zod";
 import type { Spot, SpotForecast } from "@/types";
+import { timed } from "@/lib/timing";
 
 const BASE_URL = "https://openswells.com/api";
 const TIMEOUT_MS = 6000;
@@ -151,9 +152,13 @@ async function getJson(path: string, revalidate: number) {
  * Read once per page render. The timeout signal disables Next's own fetch
  * de-duplication, so without cache() the directory is parsed for every caller.
  */
-export const fetchDirectory = cache(async (): Promise<Spot[]> => {
-  return parseDirectory((await getJson("/spots", DIRECTORY_TTL_SECONDS)).data);
-});
+export const fetchDirectory = cache((): Promise<Spot[]> =>
+  timed(
+    "forecast.directory",
+    async () => parseDirectory((await getJson("/spots", DIRECTORY_TTL_SECONDS)).data),
+    (spots) => ({ spots: spots.length }),
+  ),
+);
 
 export async function fetchForecast(id: string): Promise<SpotForecast | null> {
   const { data, retrievedAt } = await getJson(
@@ -191,6 +196,16 @@ export async function fetchForecasts(
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, ids.length) }, worker));
+  await timed(
+    "forecast.batch",
+    () => Promise.all(Array.from({ length: Math.min(concurrency, ids.length) }, worker)),
+    () => ({
+      requested: ids.length,
+      loaded: batch.forecasts.size,
+      unavailable: batch.unavailable.length,
+      rateLimited: batch.rateLimited.length,
+      failed: batch.failed.length,
+    }),
+  );
   return batch;
 }

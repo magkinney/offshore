@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { supabaseConfig } from "@/lib/supabase/env";
+import { timed } from "@/lib/timing";
 
 /**
  * Per-request client that acts as the signed-in user (publishable key + session
@@ -33,7 +34,7 @@ export async function getUser() {
   await connection();
   if (!supabaseConfig()) return null;
   const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
+  const { data } = await timed("auth.verify", () => supabase.auth.getUser());
   return data.user ? { supabase, user: data.user } : null;
 }
 

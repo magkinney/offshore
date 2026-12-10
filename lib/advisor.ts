@@ -10,6 +10,7 @@ import { getRecommendations } from "@/lib/recommendation-service";
 import { SPOT_METADATA } from "@/lib/spot-metadata";
 import { overridesSchema, type Overrides } from "@/lib/validation";
 import { BOARD_TYPES, WAVE_PREFERENCES, type SurferProfile } from "@/types";
+import { timed } from "@/lib/timing";
 
 export const DEFAULT_MODEL = "claude-haiku-5-5";
 const MAX_TOKENS = 4000;
@@ -116,7 +117,8 @@ export async function askAdvisor(args: {
   client?: Pick<Anthropic, "messages">;
   recommend?: typeof getRecommendations;
 }): Promise<{ reply: string; overrides: Overrides }> {
-  const recommend = args.recommend ?? getRecommendations;
+  const rank = args.recommend ?? getRecommendations;
+  const recommend: typeof getRecommendations = (profile, o) => timed("advisor.ranking", () => rank(profile, o));
   const client = args.client ?? new Anthropic({ timeout: 25_000, maxRetries: 1 });
   let overrides = args.overrides;
   const data = summarize(await recommend(args.profile, overrides));
@@ -130,13 +132,18 @@ export async function askAdvisor(args: {
   ];
 
   for (let call = 0; call < MAX_MODEL_CALLS; call++) {
-    const response = await client.messages.create({
-      model: process.env.ANTHROPIC_MODEL || DEFAULT_MODEL,
-      max_tokens: MAX_TOKENS,
-      system: SYSTEM,
-      tools: [TOOL],
-      messages,
-    });
+    const response = await timed(
+      "advisor.model",
+      () =>
+        client.messages.create({
+          model: process.env.ANTHROPIC_MODEL || DEFAULT_MODEL,
+          max_tokens: MAX_TOKENS,
+          system: SYSTEM,
+          tools: [TOOL],
+          messages,
+        }),
+      () => ({ call: call + 1 }),
+    );
     if (response.stop_reason === "refusal") throw new AdvisorError("The advisor declined that request.");
 
     const toolUses = response.content.filter((b) => b.type === "tool_use");

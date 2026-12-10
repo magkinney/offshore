@@ -5,6 +5,7 @@ import { getProfile } from "@/lib/data";
 import { ForecastRateLimitError } from "@/lib/openswells";
 import { getUser } from "@/lib/supabase/server";
 import { advisorRequestSchema } from "@/lib/validation";
+import { timed } from "@/lib/timing";
 
 export const maxDuration = 60;
 
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
   const profile = await getProfile(session.supabase, session.user.id);
   if (!profile) return fail("Complete your profile first.", 409);
 
-  const limit = await session.supabase.rpc("consume_advisor_request");
+  const limit = await timed("db.rate_limit", () => session.supabase.rpc("consume_advisor_request"));
   if (limit.error) {
     console.error("Rate limit check failed:", limit.error.message);
     return fail("The advisor is temporarily unavailable.", 503); // fail closed to protect spend
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
   if (!limit.data) return fail("Advisor limit reached. Try again in a few minutes.", 429);
 
   try {
-    return NextResponse.json(await askAdvisor({ profile, ...body.data }), {
+    return NextResponse.json(await timed("advisor.total", () => askAdvisor({ profile, ...body.data })), {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {

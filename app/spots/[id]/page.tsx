@@ -14,6 +14,7 @@ import { SPOT_METADATA } from "@/lib/spot-metadata";
 import { requireUser } from "@/lib/supabase/server";
 import { spotIdSchema } from "@/lib/validation";
 import { LinkPending } from "@/components/pending";
+import { timed } from "@/lib/timing";
 
 export default async function SpotPage({
   params,
@@ -39,7 +40,7 @@ export default async function SpotPage({
 
   const overrides = parseOverrides(await searchParams);
   const profile = applyOverrides(saved, overrides);
-  const { forecast, problem } = await fetchForecast(spot.id)
+  const { forecast, problem } = await timed("forecast.spot", () => fetchForecast(spot.id))
     .then((forecast) => ({ forecast, problem: "No forecast is available for this spot." }))
     .catch((error) => ({
       forecast: null,
