@@ -90,6 +90,7 @@ Open http://localhost:3000.
 - **AI tool calling:** Natural language requests become validated temporary preferences that trigger the recommendation engine.
 - **Geographic filtering:** Haversine distance calculations and distance-band candidate selection provide broader geographic coverage while limiting forecast requests.
 - **Performance and reliability:** Public forecasts are cached for 30 minutes, with bounded concurrency, timeouts, rate-limit handling, and partial failure support. Stale conditions are explicitly identified.
+- **Latency:** Functions run in `pdx1`, next to the database. Saving a spot refreshes the page without expiring cached forecasts. Database, forecast and advisor durations are logged as JSON lines (`"event":"timing"`) containing no user data.
 - **Security:** Supabase row-level security enforces user data isolation. AI credentials remain server-side.
 - **Cost controls:** Database-backed rate limiting allows five advisor requests per ten minutes, twenty per user per day, and one hundred globally per day.
 - **Architecture:** A single full-stack Next.js application minimizes deployment complexity while keeping business logic independently testable.
@@ -120,8 +121,8 @@ pnpm build
 
 Development verification:
 
-- 59 passing automated tests
-- 21 passing scripted browser scenarios
+- 70 passing automated tests
+- 51 passing scripted browser checks
 - Type checking and linting passed
 - Production build passed
 
