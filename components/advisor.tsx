@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toQueryString } from "@/lib/overrides";
 import type { Overrides } from "@/lib/validation";
 
@@ -12,12 +12,22 @@ export function Advisor({ overrides }: { overrides: Overrides }) {
   const router = useRouter();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<string>(); // the question awaiting an answer
+  const [slow, setSlow] = useState(false);
+  const busy = asking !== undefined;
   const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(timer);
+  }, [busy]);
 
   async function send(message: string) {
     if (!message.trim() || busy) return;
-    setBusy(true);
+    setAsking(message);
+    setSlow(false);
+    setInput("");
     setError(undefined);
     try {
       const res = await fetch("/api/advisor", {
@@ -28,13 +38,13 @@ export function Advisor({ overrides }: { overrides: Overrides }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       setTurns((t) => [...t, { role: "user", text: message }, { role: "assistant", text: data.reply.slice(0, 2000) }]);
-      setInput("");
       const next = toQueryString(data.overrides);
       if (next !== toQueryString(overrides)) router.push(`/dashboard${next}`, { scroll: false });
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : "The advisor is unavailable right now.");
+      setInput((typed) => typed || message); // give the question back so it can be retried
     } finally {
-      setBusy(false);
+      setAsking(undefined);
     }
   }
 
@@ -47,9 +57,16 @@ export function Advisor({ overrides }: { overrides: Overrides }) {
             {t.text}
           </p>
         ))}
-        {busy && <p className="animate-pulse">Checking the lineup…</p>}
+        {busy && (
+          <>
+            <p className="whitespace-pre-wrap border-l-2 border-seafoam pl-3 text-seafoam">{asking}</p>
+            <p className="animate-pulse" data-pending>
+              {slow ? "Still working. Comparing spots can take a few seconds…" : "Checking the lineup…"}
+            </p>
+          </>
+        )}
       </div>
-      {turns.length === 0 && (
+      {turns.length === 0 && !busy && (
         <ul className="mt-2 space-y-1">
           {SUGGESTIONS.map((s) => (
             <li key={s}>

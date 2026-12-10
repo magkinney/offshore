@@ -13,6 +13,7 @@ import { conditionsFor, isStale, scoreSpot } from "@/lib/recommendations";
 import { SPOT_METADATA } from "@/lib/spot-metadata";
 import { requireUser } from "@/lib/supabase/server";
 import { spotIdSchema } from "@/lib/validation";
+import { LinkPending } from "@/components/pending";
 
 export default async function SpotPage({
   params,
@@ -57,7 +58,7 @@ export default async function SpotPage({
     <>
       <Header signedIn />
       <main className="mx-auto w-full max-w-3xl px-5 py-8">
-        <Link href={`/dashboard${toQueryString(overrides)}`} className="text-sm underline">← All recommendations</Link>
+        <Link href={`/dashboard${toQueryString(overrides)}`} className="text-sm underline">← All recommendations<LinkPending /></Link>
         <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="eyebrow">{spot.region} · ~{nearby.distanceMiles.toFixed(1)} mi straight-line</p>
