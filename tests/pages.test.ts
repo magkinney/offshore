@@ -10,7 +10,12 @@ const mocks = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("next/navigation", () => ({ redirect: mocks.redirect, notFound: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  redirect: mocks.redirect,
+  notFound: () => {
+    throw new Error("not-found");
+  },
+}));
 vi.mock("@/app/actions", () => ({ signOut: vi.fn(), toggleSavedSpot: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   requireUser: async () => ({ supabase: {}, user: { id: "u1" } }),
@@ -25,6 +30,7 @@ vi.mock("@/lib/openswells", () => ({
 
 const { default: DashboardPage } = await import("@/app/dashboard/page");
 const { default: SpotPage } = await import("@/app/spots/[id]/page");
+const { default: SpotLayout } = await import("@/app/spots/[id]/layout");
 
 /** A profile read that stays pending until the test releases it. */
 function slowProfile() {
@@ -61,5 +67,20 @@ describe("independent reads run in parallel", () => {
     release();
     await expect(page).rejects.toThrow("redirect:/profile"); // not "directory down"
     expect(mocks.fetchForecast).not.toHaveBeenCalled();
+  });
+});
+
+// The layout sits above loading.tsx, so its notFound() can still set a 404 status.
+describe("spot layout", () => {
+  const layout = (id: string) => SpotLayout({ children: "page", params: Promise.resolve({ id }) });
+
+  beforeEach(() => mocks.fetchDirectory.mockResolvedValue([{ id: "malibu" }]));
+
+  test("renders a known spot", async () => {
+    await expect(layout("malibu")).resolves.toBe("page");
+  });
+
+  test.each(["not-a-real-spot", "../etc", ""])("rejects %j as not found", async (id) => {
+    await expect(layout(id)).rejects.toThrow("not-found");
   });
 });
