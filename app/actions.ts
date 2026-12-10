@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { saveSpot, unsaveSpot, upsertProfile } from "@/lib/data";
@@ -67,7 +67,7 @@ export async function toggleSavedSpot(spotId: string, save: boolean): Promise<Fo
     console.error("Saved spot update failed:", error.message);
     return { error: "Could not update saved spots." };
   }
-  revalidatePath("/dashboard");
-  revalidatePath(`/spots/${id.data}`);
+  // refresh(), not revalidatePath(): that would also expire the shared forecast cache for everyone.
+  refresh();
   return {};
 }

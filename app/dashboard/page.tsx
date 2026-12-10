@@ -11,6 +11,7 @@ import { changedPreferences, parseOverrides, toQueryString } from "@/lib/overrid
 import { getRecommendations } from "@/lib/recommendation-service";
 import { requireUser } from "@/lib/supabase/server";
 import { describeRange } from "@/lib/wave-height";
+import { LinkPending } from "@/components/pending";
 
 export default async function DashboardPage({
   searchParams,
@@ -18,12 +19,14 @@ export default async function DashboardPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { supabase, user } = await requireUser();
-  const saved = await getProfile(supabase, user.id);
+  const [saved, savedIds] = await Promise.all([
+    getProfile(supabase, user.id),
+    listSavedSpotIds(supabase, user.id),
+  ]);
   if (!saved) redirect("/profile");
 
   const overrides = parseOverrides(await searchParams);
-  const [savedIds, { result, rateLimited }, directory] = await Promise.all([
-    listSavedSpotIds(supabase, user.id),
+  const [{ result, rateLimited }, directory] = await Promise.all([
     getRecommendations(saved, overrides)
       .then((result) => ({ result, rateLimited: false }))
       .catch((error) => {
@@ -50,7 +53,7 @@ export default async function DashboardPage({
           <span className="capitalize">{profile.skill_level}</span> · {profile.board_type} ·{" "}
           {describeRange(profile.preferred_min_wave_height, profile.preferred_max_wave_height)} ·{" "}
           {profile.wave_preference.replace("-", " ")}
-          <Link href="/profile" className="ml-3 underline">Edit profile</Link>
+          <Link href="/profile" className="ml-3 underline">Edit profile<LinkPending /></Link>
         </p>
 
         <a href="#advisor" className="mt-2 inline-block text-sm font-medium underline lg:hidden">Ask the advisor ↓</a>
@@ -61,7 +64,7 @@ export default async function DashboardPage({
               <strong>Temporary preferences in use</strong> ({changed.join(", ")}). Your
               saved profile is unchanged.
             </p>
-            <Link href="/dashboard" className="btn-quiet">Reset to my profile</Link>
+            <Link href="/dashboard" className="btn-quiet">Reset to my profile<LinkPending /></Link>
           </div>
         )}
 
@@ -76,6 +79,7 @@ export default async function DashboardPage({
                 className={`shrink-0 border-b-2 px-4 py-2 text-sm font-medium ${d === result.date ? "border-ocean text-ocean" : "border-transparent hover:border-ocean/40"}`}
               >
                 {dayLabel(d, result.today)}
+                <LinkPending />
               </Link>
             ))}
           </nav>
@@ -146,6 +150,7 @@ export default async function DashboardPage({
                     <li key={id}>
                       <Link href={`/spots/${id}`} className="block py-2 text-sm hover:underline">
                         {names.get(id) ?? id}
+                        <LinkPending />
                       </Link>
                     </li>
                   ))}

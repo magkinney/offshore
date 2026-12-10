@@ -1,12 +1,17 @@
+import Form from "next/form";
+import { SubmitButton } from "@/components/pending";
 import type { Overrides } from "@/lib/validation";
 import { BOARD_TYPES, type SurferProfile } from "@/types";
 
-/** Temporary adjustments via a plain GET form: the URL holds the state, nothing is saved. */
+/**
+ * Temporary adjustments via a GET form: the URL holds the state, nothing is saved.
+ * next/form navigates on the client, so the advisor conversation stays on screen.
+ */
 export function AdjustForm({ profile, overrides }: { profile: SurferProfile; overrides: Overrides }) {
   return (
     <details className="card p-4">
       <summary className="cursor-pointer text-sm font-medium">Adjust for this session (not saved)</summary>
-      <form action="/dashboard" className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <Form action="/dashboard" scroll={false} className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {overrides.date && <input type="hidden" name="date" value={overrides.date} />}
         {overrides.wave_preference && <input type="hidden" name="wave_preference" value={overrides.wave_preference} />}
         <label>
@@ -27,8 +32,10 @@ export function AdjustForm({ profile, overrides }: { profile: SurferProfile; ove
           <span className="label">Radius mi</span>
           <input name="search_radius_miles" type="number" min={5} max={150} defaultValue={profile.search_radius_miles} className="field" />
         </label>
-        <button className="btn col-span-2 sm:col-span-4">Update ranking</button>
-      </form>
+        <SubmitButton className="btn col-span-2 sm:col-span-4" pendingText="Updating…">
+          Update ranking
+        </SubmitButton>
+      </Form>
     </details>
   );
 }

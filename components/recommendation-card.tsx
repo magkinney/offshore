@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SaveButton } from "@/components/save-button";
 import { timeLabel } from "@/lib/format";
 import type { CurrentConditions, MatchLevel, Reason, Recommendation } from "@/types";
+import { LinkPending } from "@/components/pending";
 
 export const MATCH_STYLE: Record<MatchLevel, { label: string; className: string }> = {
   great: { label: "Great match", className: "bg-ocean text-sand" },
@@ -65,6 +66,7 @@ export function RecommendationCard({
           <h3 className="mt-1 font-display text-2xl text-ocean">
             <Link href={`/spots/${rec.spot.id}${query}`} className="hover:underline">
               {rec.spot.name}
+              <LinkPending />
             </Link>
           </h3>
         </div>
@@ -95,6 +97,7 @@ export function RecommendationCard({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <Link href={`/spots/${rec.spot.id}${query}`} className="text-sm font-medium underline">
           7-day forecast →
+          <LinkPending />
         </Link>
         <SaveButton spotId={rec.spot.id} saved={saved} />
       </div>

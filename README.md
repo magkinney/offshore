@@ -131,6 +131,32 @@ Scripted browser testing used live OpenSwells forecasts with a local Supabase st
 
 Hosted authentication, real AI tool calling, and production deployment require separate end-to-end verification.
 
+## Post-Timebox Performance Improvements
+
+Made after the two-hour assessment build; the sections above describe that original implementation.
+
+- Functions run in `pdx1`, next to the Supabase database (`vercel.json`).
+- Saving a spot uses `refresh()`, which no longer expires the shared forecast cache.
+- Save and Unsave are optimistic, roll back on failure, and ignore repeat clicks.
+- Loading skeletons and pending indicators; ranking updates no longer reload the page.
+- Independent reads run in parallel, and the spot directory is read once per render.
+- Database, forecast and advisor durations are logged as JSON (`"event":"timing"`) with no user data.
+
+**Local benchmarks, not production results.** Local production builds with live forecasts, a stand-in database with 70 ms of added delay and a fake AI model; medians in milliseconds.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Save: star changes | 846 | 47 |
+| Save: server action completes | 845 | 461 |
+| OpenSwells requests per Save | 14 | 0 |
+| Day switch: content updated | 412 | 316 |
+| Update ranking: content updated | 483 | 321 |
+| Dashboard server response | 355 | 274 |
+| Spot page server response | 334 | 253 |
+| Dashboard load in the browser | 447 | 446 |
+
+The effect of the region change and real AI latency have not been measured. Verification after this work: 74 automated tests and 57 scripted browser checks passed. The benchmark and browser scripts were temporary and are not in the repository.
+
 ## Limitations & Future Improvements
 
 Built within a two-hour timebox, OFFSHORE prioritizes a functional end-to-end experience over production completeness.
