@@ -5,7 +5,7 @@
 A personalized surf advisor that combines live forecasts, individual surfing preferences, and conversational AI to help surfers decide where to surf.
 
 **Live application:** [OFFSHORE](https://offshore-surf.vercel.app)
-**Demo video:** Coming soon
+**Demo video:** [demo](https://www.loom.com/share/35d45b753b1345759ba40a021b40d7e0?live_rewind=1)
 
 ## Why I Built This
 
